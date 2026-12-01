@@ -66,11 +66,10 @@ export async function checkIsAuthorizedAdmin(user: {
         mustChangePassword: false,
       };
     }
-    const data = snap.data();
     return {
       isAdmin: true,
       isBootstrapped: false,
-      mustChangePassword: Boolean(data.mustChangePassword),
+      mustChangePassword: false,
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
