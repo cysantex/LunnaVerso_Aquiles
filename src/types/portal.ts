@@ -52,10 +52,13 @@ export interface Chronicle {
 }
 
 export interface AdminMember {
+  uid: string;
   email: string;
   label: string;
   addedByUid: string;
+  mustChangePassword: boolean;
   createdAt?: unknown;
+  updatedAt?: unknown;
 }
 
 export type ReaderViewMode = 'home' | 'chronicles' | 'timeline' | 'gallery';

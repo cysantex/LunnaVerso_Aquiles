@@ -11,8 +11,11 @@ import {
 import {
   BOOTSTRAPPED_ADMIN_EMAIL,
   clampString,
+  createAuthorAuthAccount,
   db,
+  formatAuthError,
   generateSafeDocId,
+  generateTemporaryPassword,
   handleFirestoreError,
   LIMITS,
   OperationType,
@@ -28,30 +31,56 @@ const VALID_THEMES: ThemePresetId[] = [
   'editorial-claro',
 ];
 
-export async function checkIsAuthorizedAdmin(
-  email: string | null | undefined,
-  emailVerified: boolean
-): Promise<{ isAdmin: boolean; isBootstrapped: boolean }> {
-  if (!email || !emailVerified) {
-    return { isAdmin: false, isBootstrapped: false };
-  }
-  const normalized = email.trim().toLowerCase();
-  if (normalized === BOOTSTRAPPED_ADMIN_EMAIL) {
-    return { isAdmin: true, isBootstrapped: true };
-  }
-  if (!PATTERNS.email.test(normalized)) {
-    return { isAdmin: false, isBootstrapped: false };
+export async function checkIsAuthorizedAdmin(user: {
+  uid: string;
+  email: string | null | undefined;
+  emailVerified: boolean;
+}): Promise<{
+  isAdmin: boolean;
+  isBootstrapped: boolean;
+  mustChangePassword: boolean;
+}> {
+  const normalized = user.email?.trim().toLowerCase() ?? '';
+  if (normalized === BOOTSTRAPPED_ADMIN_EMAIL && user.emailVerified) {
+    return {
+      isAdmin: true,
+      isBootstrapped: true,
+      mustChangePassword: false,
+    };
   }
 
-  const path = `admins/${normalized}`;
+  if (!PATTERNS.docId.test(user.uid)) {
+    return {
+      isAdmin: false,
+      isBootstrapped: false,
+      mustChangePassword: false,
+    };
+  }
+
+  const path = `admins/${user.uid}`;
   try {
-    const snap = await getDoc(doc(db, 'admins', normalized));
-    return { isAdmin: snap.exists(), isBootstrapped: false };
+    const snap = await getDoc(doc(db, 'admins', user.uid));
+    if (!snap.exists()) {
+      return {
+        isAdmin: false,
+        isBootstrapped: false,
+        mustChangePassword: false,
+      };
+    }
+    const data = snap.data();
+    return {
+      isAdmin: true,
+      isBootstrapped: false,
+      mustChangePassword: Boolean(data.mustChangePassword),
+    };
   } catch (error) {
-    // Permission denied means user is not an authorized admin
     const message = error instanceof Error ? error.message : String(error);
     if (message.toLowerCase().includes('permission')) {
-      return { isAdmin: false, isBootstrapped: false };
+      return {
+        isAdmin: false,
+        isBootstrapped: false,
+        mustChangePassword: false,
+      };
     }
     handleFirestoreError(error, OperationType.GET, path);
   }
@@ -276,35 +305,70 @@ export async function deleteChronicle(chronicleId: string): Promise<void> {
   }
 }
 
+export interface CreatedAuthorCredentials {
+  uid: string;
+  email: string;
+  label: string;
+  initialPassword: string;
+}
+
 export async function addAdminMember(
   email: string,
   label: string,
   addedByUid: string
-): Promise<void> {
+): Promise<CreatedAuthorCredentials> {
   const normalized = clampString(email.toLowerCase(), LIMITS.adminEmail);
   if (!PATTERNS.email.test(normalized)) {
-    throw new Error('Informe um endereço de e-mail Google válido.');
+    throw new Error('Informe um endereço de e-mail válido.');
   }
   const safeLabel = clampString(label, LIMITS.adminLabel) || 'Autora';
-  const path = `admins/${normalized}`;
+  const initialPassword = generateTemporaryPassword();
 
+  let newAuthorUid: string;
   try {
-    await setDoc(doc(db, 'admins', normalized), {
+    newAuthorUid = await createAuthorAuthAccount(normalized, initialPassword);
+  } catch (error) {
+    throw new Error(formatAuthError(error));
+  }
+
+  const path = `admins/${newAuthorUid}`;
+  try {
+    await setDoc(doc(db, 'admins', newAuthorUid), {
+      uid: newAuthorUid,
       email: normalized,
       label: safeLabel,
       addedByUid,
+      mustChangePassword: true,
       createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
     });
+    return {
+      uid: newAuthorUid,
+      email: normalized,
+      label: safeLabel,
+      initialPassword,
+    };
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
   }
 }
 
-export async function removeAdminMember(email: string): Promise<void> {
-  const normalized = email.trim().toLowerCase();
-  const path = `admins/${normalized}`;
+export async function completeInitialPasswordChange(adminUid: string): Promise<void> {
+  const path = `admins/${adminUid}`;
   try {
-    await deleteDoc(doc(db, 'admins', normalized));
+    await updateDoc(doc(db, 'admins', adminUid), {
+      mustChangePassword: false,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function removeAdminMember(adminUid: string): Promise<void> {
+  const path = `admins/${adminUid}`;
+  try {
+    await deleteDoc(doc(db, 'admins', adminUid));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }

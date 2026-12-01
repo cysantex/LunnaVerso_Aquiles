@@ -5,6 +5,7 @@ import {
   Eye,
   EyeOff,
   FolderKanban,
+  KeyRound,
   LogOut,
   Palette,
   Plus,
@@ -27,7 +28,11 @@ import {
   type ChronicleInput,
   type SectionInput,
 } from '../../lib/portalService';
-import { signOutAdmin } from '../../lib/firebase';
+import {
+  changePasswordWithCurrentPassword,
+  formatAuthError,
+  signOutAdmin,
+} from '../../lib/firebase';
 import type {
   AdminMember,
   Chronicle,
@@ -69,6 +74,15 @@ export function AdminStudioModal({
   const [editingChronicle, setEditingChronicle] = useState<Chronicle | null | 'new'>(null);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState('');
+
+  // Optional password change dialog for email/password authors
+  const isPasswordUser = user.providerData.some((p) => p.providerId === 'password');
+  const [passwordDialogOpen, setPasswordDialogOpen] = useState(false);
+  const [currentPwd, setCurrentPwd] = useState('');
+  const [nextPwd, setNextPwd] = useState('');
+  const [confirmNextPwd, setConfirmNextPwd] = useState('');
+  const [pwdError, setPwdError] = useState('');
+  const [pwdSuccess, setPwdSuccess] = useState('');
 
   const [pendingDelete, setPendingDelete] = useState<
     | { type: 'chronicle'; item: Chronicle }
@@ -147,11 +161,37 @@ export function AdminStudioModal({
       } else if (pendingDelete.type === 'section') {
         await deleteSectionSafely(pendingDelete.item.id, chronicles);
       } else if (pendingDelete.type === 'admin') {
-        await removeAdminMember(pendingDelete.item.email);
+        await removeAdminMember(pendingDelete.item.uid);
       }
       setPendingDelete(null);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Erro ao excluir item.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleUpdateOwnPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPwdError('');
+    setPwdSuccess('');
+    if (nextPwd.length < 8) {
+      setPwdError('A nova senha precisa ter pelo menos 8 caracteres.');
+      return;
+    }
+    if (nextPwd !== confirmNextPwd) {
+      setPwdError('As novas senhas não coincidem.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await changePasswordWithCurrentPassword(currentPwd, nextPwd);
+      setCurrentPwd('');
+      setNextPwd('');
+      setConfirmNextPwd('');
+      setPwdSuccess('Senha atualizada com sucesso.');
+    } catch (err) {
+      setPwdError(formatAuthError(err));
     } finally {
       setBusy(false);
     }
@@ -206,6 +246,24 @@ export function AdminStudioModal({
         </div>
 
         <div className="flex items-center gap-2.5 shrink-0">
+          {isPasswordUser && (
+            <button
+              type="button"
+              onClick={() => {
+                setPwdError('');
+                setPwdSuccess('');
+                setPasswordDialogOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs border cursor-pointer whitespace-nowrap"
+              style={{
+                borderColor: 'var(--portal-border-strong)',
+                color: 'var(--portal-muted)',
+              }}
+            >
+              <KeyRound className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Alterar senha</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => void handleSignOutAll()}
@@ -550,7 +608,7 @@ export function AdminStudioModal({
               onAddAdmin={async (email, label) => {
                 setBusy(true);
                 try {
-                  await addAdminMember(email, label, user.uid);
+                  return await addAdminMember(email, label, user.uid);
                 } finally {
                   setBusy(false);
                 }
@@ -560,6 +618,133 @@ export function AdminStudioModal({
           )}
         </div>
       </div>
+
+      {/* Voluntary Password Change Dialog for Email/Password Users */}
+      {passwordDialogOpen && (
+        <div
+          className="fixed inset-0 z-[80] flex items-center justify-center p-4"
+          style={{ backgroundColor: 'var(--portal-scrim)' }}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Alterar senha"
+        >
+          <div
+            className="w-full max-w-md border p-6 sm:p-7 space-y-5"
+            style={{
+              backgroundColor: 'var(--portal-surface)',
+              borderColor: 'var(--portal-border-strong)',
+            }}
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-xs font-mono mb-1" style={{ color: 'var(--portal-accent)' }}>
+                  Segurança da conta
+                </p>
+                <h3 className="font-serif text-2xl font-medium">Alterar minha senha</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPasswordDialogOpen(false)}
+                aria-label="Fechar"
+                className="p-1 opacity-70 hover:opacity-100 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={(e) => void handleUpdateOwnPassword(e)} className="space-y-4">
+              {pwdError && (
+                <p className="text-xs text-red-400" role="alert">
+                  {pwdError}
+                </p>
+              )}
+              {pwdSuccess && (
+                <p className="text-xs font-medium" style={{ color: 'var(--portal-accent)' }}>
+                  {pwdSuccess}
+                </p>
+              )}
+
+              <div>
+                <label className="block text-xs mb-1.5" style={{ color: 'var(--portal-muted)' }}>
+                  Senha atual
+                </label>
+                <input
+                  type="password"
+                  required
+                  autoComplete="current-password"
+                  value={currentPwd}
+                  onChange={(e) => setCurrentPwd(e.target.value)}
+                  className="w-full px-3.5 py-2 text-sm border bg-transparent focus:outline-none"
+                  style={{
+                    borderColor: 'var(--portal-border-strong)',
+                    color: 'var(--portal-text)',
+                  }}
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs mb-1.5" style={{ color: 'var(--portal-muted)' }}>
+                  Nova senha (mínimo 8 caracteres)
+                </label>
+                <input
+                  type="password"
+                  required
+                  minLength={8}
+                  autoComplete="new-password"
+                  value={nextPwd}
+                  onChange={(e) => setNextPwd(e.target.value)}
+                  className="w-full px-3.5 py-2 text-sm border bg-transparent focus:outline-none"
+                  style={{
+                    borderColor: 'var(--portal-border-strong)',
+                    color: 'var(--portal-text)',
+                  }}
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs mb-1.5" style={{ color: 'var(--portal-muted)' }}>
+                  Confirmar nova senha
+                </label>
+                <input
+                  type="password"
+                  required
+                  minLength={8}
+                  autoComplete="new-password"
+                  value={confirmNextPwd}
+                  onChange={(e) => setConfirmNextPwd(e.target.value)}
+                  className="w-full px-3.5 py-2 text-sm border bg-transparent focus:outline-none"
+                  style={{
+                    borderColor: 'var(--portal-border-strong)',
+                    color: 'var(--portal-text)',
+                  }}
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setPasswordDialogOpen(false)}
+                  className="px-4 py-2 text-xs border cursor-pointer"
+                  style={{ borderColor: 'var(--portal-border-strong)' }}
+                >
+                  Fechar
+                </button>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="px-5 py-2 text-xs font-medium cursor-pointer disabled:opacity-50"
+                  style={{
+                    backgroundColor: 'var(--portal-accent)',
+                    color: 'var(--portal-accent-fg)',
+                  }}
+                >
+                  {busy ? 'Salvando...' : 'Atualizar senha'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Explicit Confirmation Dialog for all destructive actions */}
       <ConfirmDialog

@@ -27,12 +27,13 @@ service cloud.firestore {
         && request.auth.token.email == 'cy.santex@gmail.com';
     }
 
+    function isAuthorizedCoAdmin() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
     function isAdmin() {
-      return isBootstrappedAdmin()
-        || (
-          isVerifiedUser()
-          && exists(/databases/$(database)/documents/admins/$(request.auth.token.email))
-        );
+      return isBootstrappedAdmin() || isAuthorizedCoAdmin();
     }
 
     function incoming() {
@@ -201,15 +202,33 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    function isValidAdminMember(data, emailId) {
-      return data.keys().hasAll(['email', 'label', 'addedByUid', 'createdAt'])
-        && data.keys().hasOnly(['email', 'label', 'addedByUid', 'createdAt'])
+    function isValidAdminMember(data, adminUid) {
+      return data.keys().hasAll([
+          'uid',
+          'email',
+          'label',
+          'addedByUid',
+          'mustChangePassword',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'email',
+          'label',
+          'addedByUid',
+          'mustChangePassword',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == adminUid
         && isValidAdminEmail(data.email)
-        && data.email == emailId
         && isBoundedString(data.label, 1, 80)
         && isBoundedString(data.addedByUid, 1, 128)
-        && data.addedByUid == request.auth.uid
-        && data.createdAt is timestamp;
+        && data.mustChangePassword is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
     // =========================================================================
@@ -253,7 +272,7 @@ service cloud.firestore {
         && (existing().visible == true || isAdmin());
       allow list: if existing().visible == true
         || isBootstrappedAdmin()
-        || (isVerifiedUser() && existing().authorUid == request.auth.uid);
+        || (isSignedIn() && existing().authorUid == request.auth.uid);
       allow create: if isSignedIn()
         && isValidId(sectionId)
         && isValidSection(incoming())
@@ -286,7 +305,7 @@ service cloud.firestore {
         && (existing().published == true || isAdmin());
       allow list: if existing().published == true
         || isBootstrappedAdmin()
-        || (isVerifiedUser() && existing().authorUid == request.auth.uid);
+        || (isSignedIn() && existing().authorUid == request.auth.uid);
       allow create: if isSignedIn()
         && isValidId(chronicleId)
         && isValidChronicle(incoming())
@@ -328,23 +347,49 @@ service cloud.firestore {
         && isAdmin();
     }
 
-    match /admins/{adminEmail} {
-      allow get: if isVerifiedUser()
-        && isValidAdminEmail(adminEmail)
-        && (request.auth.token.email == adminEmail || isBootstrappedAdmin());
+    match /admins/{adminUid} {
+      allow get: if isSignedIn()
+        && isValidId(adminUid)
+        && (request.auth.uid == adminUid || isBootstrappedAdmin());
       allow list: if isBootstrappedAdmin();
       allow create: if isBootstrappedAdmin()
-        && isValidAdminEmail(adminEmail)
-        && isValidAdminMember(incoming(), adminEmail)
-        && incoming().createdAt == request.time;
-      allow update: if isBootstrappedAdmin()
-        && isValidAdminEmail(adminEmail)
-        && isValidAdminMember(incoming(), adminEmail)
-        && incoming().createdAt == existing().createdAt
+        && isValidId(adminUid)
+        && isValidAdminMember(incoming(), adminUid)
+        && incoming().addedByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(adminUid)
+        && isValidAdminMember(incoming(), adminUid)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
         && incoming().addedByUid == existing().addedByUid
-        && incoming().diff(existing()).affectedKeys().hasOnly(['label']);
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Tier 1: Bootstrapped owner may update label or require password change
+          (
+            isBootstrappedAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'label',
+              'mustChangePassword',
+              'updatedAt'
+            ])
+          )
+          ||
+          // Tier 2: Co-admin may only complete initial password change (true -> false)
+          (
+            request.auth.uid == adminUid
+            && existing().mustChangePassword == true
+            && incoming().mustChangePassword == false
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'mustChangePassword',
+              'updatedAt'
+            ])
+          )
+        );
       allow delete: if isBootstrappedAdmin()
-        && isValidAdminEmail(adminEmail);
+        && isValidId(adminUid);
     }
   }
 }

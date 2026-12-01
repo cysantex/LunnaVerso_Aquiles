@@ -85,6 +85,7 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
   const [isBootstrappedAdmin, setIsBootstrappedAdmin] = useState(false);
+  const [mustChangePassword, setMustChangePassword] = useState(false);
 
   const [portalConfig, setPortalConfig] = useState<PortalConfig>(DEFAULT_PORTAL_CONFIG);
   const [publicSections, setPublicSections] = useState<PortalSection[]>([]);
@@ -111,17 +112,29 @@ export default function App() {
       if (!currentUser) {
         setIsAdmin(false);
         setIsBootstrappedAdmin(false);
+        setMustChangePassword(false);
+        setStudioOpen(false);
         setAuthReady(true);
         return;
       }
-      void checkIsAuthorizedAdmin(currentUser.email, currentUser.emailVerified)
+      void checkIsAuthorizedAdmin({
+        uid: currentUser.uid,
+        email: currentUser.email,
+        emailVerified: currentUser.emailVerified,
+      })
         .then((status) => {
           setIsAdmin(status.isAdmin);
           setIsBootstrappedAdmin(status.isBootstrapped);
+          setMustChangePassword(status.mustChangePassword);
+          if (status.isAdmin && status.mustChangePassword) {
+            setStudioOpen(false);
+            setLoginModalOpen(true);
+          }
         })
         .catch(() => {
           setIsAdmin(false);
           setIsBootstrappedAdmin(false);
+          setMustChangePassword(false);
         })
         .finally(() => {
           setAuthReady(true);
@@ -251,10 +264,13 @@ export default function App() {
         (snap) => {
           setAdminMembers(
             snap.docs.map((d) => ({
+              uid: String(d.data().uid ?? d.id),
               email: String(d.data().email ?? d.id),
               label: String(d.data().label ?? 'Autora'),
               addedByUid: String(d.data().addedByUid ?? ''),
+              mustChangePassword: Boolean(d.data().mustChangePassword),
               createdAt: d.data().createdAt,
+              updatedAt: d.data().updatedAt,
             }))
           );
         },
@@ -381,7 +397,7 @@ export default function App() {
   };
 
   const handleOpenAdmin = () => {
-    if (user && isAdmin) {
+    if (user && isAdmin && !mustChangePassword) {
       setStudioOpen(true);
     } else {
       setLoginModalOpen(true);
@@ -1098,15 +1114,21 @@ export default function App() {
         open={loginModalOpen}
         user={user}
         isAdmin={isAdmin}
+        mustChangePassword={mustChangePassword}
         onClose={() => setLoginModalOpen(false)}
         onAdminReady={() => {
+          setLoginModalOpen(false);
+          setStudioOpen(true);
+        }}
+        onPasswordSetupComplete={() => {
+          setMustChangePassword(false);
           setLoginModalOpen(false);
           setStudioOpen(true);
         }}
       />
 
       {/* ADMIN STUDIO WORKSPACE */}
-      {user && isAdmin && (
+      {user && isAdmin && !mustChangePassword && (
         <AdminStudioModal
           open={studioOpen}
           user={user}

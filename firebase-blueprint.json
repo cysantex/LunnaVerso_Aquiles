@@ -233,32 +233,49 @@
     },
     "AdminMember": {
       "title": "AdminMember",
-      "description": "Authorized co-administrator email granted editorial write access by the portal owner.",
+      "description": "Authorized co-administrator account (UID-bound) granted editorial write access with mandatory first-login password setup.",
       "type": "object",
       "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the authorized author/admin"
+        },
         "email": {
           "type": "string",
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9._%+\\-]+@[a-zA-Z0-9.\\-]+\\.[a-zA-Z]{2,}$",
-          "description": "Normalized lowercase Google email address of the authorized author/admin"
+          "description": "Normalized lowercase email address of the authorized author/admin"
         },
         "label": {
           "type": "string",
+          "minLength": 1,
           "maxLength": 80,
           "description": "Display label (e.g., Autora, Editora)"
         },
         "addedByUid": {
           "type": "string",
           "maxLength": 128,
-          "description": "UID of the bootstrapped admin who granted access"
+          "description": "UID of the bootstrapped admin who created this account"
+        },
+        "mustChangePassword": {
+          "type": "boolean",
+          "description": "True until the author replaces the temporary initial password with her own private password"
         },
         "createdAt": {
           "type": "string",
           "format": "date-time",
           "description": "Server timestamp when admin access was granted"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last status update"
         }
       },
-      "required": ["email", "label", "addedByUid", "createdAt"]
+      "required": ["uid", "email", "label", "addedByUid", "mustChangePassword", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -274,9 +291,9 @@
       "schema": { "$ref": "#/entities/Chronicle" },
       "description": "Published literary chronicles and private drafts bridging Book 1 and Book 2."
     },
-    "/admins/{adminEmail}": {
+    "/admins/{adminUid}": {
       "schema": { "$ref": "#/entities/AdminMember" },
-      "description": "PII-isolated allowlist of authorized co-admin email addresses."
+      "description": "PII-isolated UID-keyed allowlist of authorized co-admin accounts (never stores passwords)."
     }
   }
 }
