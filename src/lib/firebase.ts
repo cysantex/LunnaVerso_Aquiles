@@ -19,6 +19,7 @@ export const BOOTSTRAPPED_ADMIN_EMAIL = 'cy.santex@gmail.com';
 export const PORTAL_PUBLIC_URL = 'https://lunnaverso-aquiles.onrender.com/';
 export const FIREBASE_CONSOLE_AUTH_PROVIDERS_URL = `https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/providers`;
 export const FIREBASE_CONSOLE_AUTH_DOMAINS_URL = `https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/settings`;
+export const FIREBASE_CONSOLE_AUTH_USERS_URL = `https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/users`;
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
@@ -95,12 +96,10 @@ async function sendPortalPasswordEmail(
 
 /**
  * Creates a Firebase Auth Email/Password user on an isolated secondary app instance
- * and immediately emails a password-setup link pointing to the public portal URL.
+ * so the currently signed-in portal owner is never signed out.
  * No password is ever displayed on screen or stored in Firestore.
  */
-export async function createAuthorAuthAccountAndSendEmail(
-  email: string
-): Promise<{ uid: string; continueUrlApplied: boolean }> {
+export async function createAuthorAuthAccountOnly(email: string): Promise<string> {
   const normalized = email.trim().toLowerCase();
   const secondaryAuth = getSecondaryProvisioningAuth();
   try {
@@ -109,12 +108,7 @@ export async function createAuthorAuthAccountAndSendEmail(
       normalized,
       generateInternalBootstrapSecret()
     );
-    const uid = credential.user.uid;
-    const { continueUrlApplied } = await sendPortalPasswordEmail(
-      secondaryAuth,
-      normalized
-    );
-    return { uid, continueUrlApplied };
+    return credential.user.uid;
   } finally {
     try {
       await signOut(secondaryAuth);
@@ -183,7 +177,7 @@ export function formatAuthError(error: unknown): string {
     return 'E-mail ou senha incorretos. Confira os dados e tente novamente.';
   }
   if (code === 'auth/email-already-in-use') {
-    return 'Este e-mail já possui uma conta criada. Use o botão “Reenviar e-mail de senha” ou “Esqueci minha senha” para enviar um novo link de acesso.';
+    return 'Este e-mail já existe no Firebase Authentication (de um cadastro ou teste anterior). Se você o removeu da lista e deseja cadastrá-lo novamente, exclua esse usuário em Authentication → Users no Firebase Console e tente de novo.';
   }
   if (code === 'auth/weak-password') {
     return 'A senha escolhida é muito fraca. Use pelo menos 8 caracteres.';

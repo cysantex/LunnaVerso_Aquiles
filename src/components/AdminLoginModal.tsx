@@ -28,6 +28,7 @@ interface AdminLoginModalProps {
   open: boolean;
   user: User | null;
   isAdmin: boolean;
+  isDeactivated?: boolean;
   mustChangePassword: boolean;
   onClose: () => void;
   onAdminReady: () => void;
@@ -38,6 +39,7 @@ export function AdminLoginModal({
   open,
   user,
   isAdmin,
+  isDeactivated = false,
   mustChangePassword,
   onClose,
   onAdminReady,
@@ -545,13 +547,25 @@ export function AdminLoginModal({
             >
               <div className="flex items-center gap-2 font-medium mb-1.5">
                 <Lock className="w-4 h-4" style={{ color: 'var(--portal-accent)' }} />
-                <span>Conta sem permissão administrativa</span>
+                <span>
+                  {isDeactivated
+                    ? 'Acesso temporariamente desativado'
+                    : 'Conta sem permissão administrativa'}
+                </span>
               </div>
-              <p className="text-xs" style={{ color: 'var(--portal-muted)' }}>
-                Você entrou como <strong>{user.email}</strong>. Para liberar o acesso da autora,
-                peça à proprietária do portal para cadastrar este e-mail na aba{' '}
-                <em>Tema, Instagram &amp; Acessos</em> do Painel ADM.
-              </p>
+              {isDeactivated ? (
+                <p className="text-xs" style={{ color: 'var(--portal-muted)' }}>
+                  O acesso de <strong>{user.email}</strong> foi desativado temporariamente pela
+                  proprietária do portal. Caso precise voltar a editar, peça para reativá-lo na aba{' '}
+                  <em>Tema, Instagram &amp; Acessos</em> do Painel ADM.
+                </p>
+              ) : (
+                <p className="text-xs" style={{ color: 'var(--portal-muted)' }}>
+                  Você entrou como <strong>{user.email}</strong>. Para liberar o acesso da autora,
+                  peça à proprietária do portal para cadastrar este e-mail na aba{' '}
+                  <em>Tema, Instagram &amp; Acessos</em> do Painel ADM.
+                </p>
+              )}
             </div>
 
             <div className="flex items-center justify-between gap-3">

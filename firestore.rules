@@ -29,7 +29,11 @@ service cloud.firestore {
 
     function isAuthorizedCoAdmin() {
       return isSignedIn()
-        && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        && (
+          !('active' in get(/databases/$(database)/documents/admins/$(request.auth.uid)).data)
+          || get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true
+        );
     }
 
     function isAdmin() {
@@ -208,6 +212,7 @@ service cloud.firestore {
           'email',
           'label',
           'addedByUid',
+          'active',
           'mustChangePassword',
           'createdAt',
           'updatedAt'
@@ -217,6 +222,7 @@ service cloud.firestore {
           'email',
           'label',
           'addedByUid',
+          'active',
           'mustChangePassword',
           'createdAt',
           'updatedAt'
@@ -226,6 +232,7 @@ service cloud.firestore {
         && isValidAdminEmail(data.email)
         && isBoundedString(data.label, 1, 80)
         && isBoundedString(data.addedByUid, 1, 128)
+        && data.active is bool
         && data.mustChangePassword is bool
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -272,7 +279,7 @@ service cloud.firestore {
         && (existing().visible == true || isAdmin());
       allow list: if existing().visible == true
         || isBootstrappedAdmin()
-        || (isSignedIn() && existing().authorUid == request.auth.uid);
+        || (isAuthorizedCoAdmin() && existing().authorUid == request.auth.uid);
       allow create: if isSignedIn()
         && isValidId(sectionId)
         && isValidSection(incoming())
@@ -305,7 +312,7 @@ service cloud.firestore {
         && (existing().published == true || isAdmin());
       allow list: if existing().published == true
         || isBootstrappedAdmin()
-        || (isSignedIn() && existing().authorUid == request.auth.uid);
+        || (isAuthorizedCoAdmin() && existing().authorUid == request.auth.uid);
       allow create: if isSignedIn()
         && isValidId(chronicleId)
         && isValidChronicle(incoming())
@@ -367,19 +374,22 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Tier 1: Bootstrapped owner may update label or require password change
+          // Tier 1: Bootstrapped owner may activate/deactivate, relabel, or update password flag
           (
             isBootstrappedAdmin()
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'label',
+              'active',
               'mustChangePassword',
               'updatedAt'
             ])
           )
           ||
-          // Tier 2: Co-admin may only complete initial password change (true -> false)
+          // Tier 2: Active co-admin may only complete initial password change (true -> false)
           (
             request.auth.uid == adminUid
+            && (!('active' in existing()) || existing().active == true)
+            && incoming().active == true
             && existing().mustChangePassword == true
             && incoming().mustChangePassword == false
             && incoming().diff(existing()).affectedKeys().hasOnly([

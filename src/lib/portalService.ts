@@ -11,7 +11,7 @@ import {
 import {
   BOOTSTRAPPED_ADMIN_EMAIL,
   clampString,
-  createAuthorAuthAccountAndSendEmail,
+  createAuthorAuthAccountOnly,
   db,
   formatAuthError,
   generateSafeDocId,
@@ -19,6 +19,7 @@ import {
   LIMITS,
   OperationType,
   PATTERNS,
+  requestPasswordReset,
 } from './firebase';
 import { DEFAULT_PORTAL_CONFIG, STARTER_CHRONICLES, STARTER_SECTIONS } from './starterData';
 import type { Chronicle, PortalConfig, PortalSection, ThemePresetId } from '../types/portal';
@@ -37,6 +38,7 @@ export async function checkIsAuthorizedAdmin(user: {
 }): Promise<{
   isAdmin: boolean;
   isBootstrapped: boolean;
+  isDeactivated: boolean;
   mustChangePassword: boolean;
 }> {
   const normalized = user.email?.trim().toLowerCase() ?? '';
@@ -44,6 +46,7 @@ export async function checkIsAuthorizedAdmin(user: {
     return {
       isAdmin: true,
       isBootstrapped: true,
+      isDeactivated: false,
       mustChangePassword: false,
     };
   }
@@ -52,6 +55,7 @@ export async function checkIsAuthorizedAdmin(user: {
     return {
       isAdmin: false,
       isBootstrapped: false,
+      isDeactivated: false,
       mustChangePassword: false,
     };
   }
@@ -63,12 +67,23 @@ export async function checkIsAuthorizedAdmin(user: {
       return {
         isAdmin: false,
         isBootstrapped: false,
+        isDeactivated: false,
+        mustChangePassword: false,
+      };
+    }
+    const isActive = snap.data().active !== false;
+    if (!isActive) {
+      return {
+        isAdmin: false,
+        isBootstrapped: false,
+        isDeactivated: true,
         mustChangePassword: false,
       };
     }
     return {
       isAdmin: true,
       isBootstrapped: false,
+      isDeactivated: false,
       mustChangePassword: false,
     };
   } catch (error) {
@@ -77,6 +92,7 @@ export async function checkIsAuthorizedAdmin(user: {
       return {
         isAdmin: false,
         isBootstrapped: false,
+        isDeactivated: false,
         mustChangePassword: false,
       };
     }
@@ -307,6 +323,8 @@ export interface AuthorInviteResult {
   uid: string;
   email: string;
   label: string;
+  emailSent: boolean;
+  emailError?: string;
   continueUrlApplied: boolean;
 }
 
@@ -321,32 +339,50 @@ export async function addAdminMember(
   }
   const safeLabel = clampString(label, LIMITS.adminLabel) || 'Autora';
 
-  let provisionResult: { uid: string; continueUrlApplied: boolean };
+  // 1. Create the Firebase Auth Email/Password user
+  let newUid: string;
   try {
-    provisionResult = await createAuthorAuthAccountAndSendEmail(normalized);
+    newUid = await createAuthorAuthAccountOnly(normalized);
   } catch (error) {
     throw new Error(formatAuthError(error));
   }
 
-  const path = `admins/${provisionResult.uid}`;
+  // 2. Persist the admin authorization record in Firestore immediately
+  const path = `admins/${newUid}`;
   try {
-    await setDoc(doc(db, 'admins', provisionResult.uid), {
-      uid: provisionResult.uid,
+    await setDoc(doc(db, 'admins', newUid), {
+      uid: newUid,
       email: normalized,
       label: safeLabel,
       addedByUid,
+      active: true,
       mustChangePassword: false,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
-    return {
-      uid: provisionResult.uid,
-      email: normalized,
-      label: safeLabel,
-      continueUrlApplied: provisionResult.continueUrlApplied,
-    };
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
+  }
+
+  // 3. Send the password-setup email pointing to the public portal
+  try {
+    const { continueUrlApplied } = await requestPasswordReset(normalized);
+    return {
+      uid: newUid,
+      email: normalized,
+      label: safeLabel,
+      emailSent: true,
+      continueUrlApplied,
+    };
+  } catch (error) {
+    return {
+      uid: newUid,
+      email: normalized,
+      label: safeLabel,
+      emailSent: false,
+      emailError: formatAuthError(error),
+      continueUrlApplied: false,
+    };
   }
 }
 
@@ -362,12 +398,18 @@ export async function completeInitialPasswordChange(adminUid: string): Promise<v
   }
 }
 
-export async function removeAdminMember(adminUid: string): Promise<void> {
+export async function setAdminMemberActive(
+  adminUid: string,
+  active: boolean
+): Promise<void> {
   const path = `admins/${adminUid}`;
   try {
-    await deleteDoc(doc(db, 'admins', adminUid));
+    await updateDoc(doc(db, 'admins', adminUid), {
+      active: Boolean(active),
+      updatedAt: serverTimestamp(),
+    });
   } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, path);
+    handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 

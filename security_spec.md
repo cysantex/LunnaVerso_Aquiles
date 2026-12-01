@@ -3,13 +3,13 @@
 ## 1. Data Invariants
 
 1. **Public Read vs. Draft Isolation**: Public readers (authenticated or unauthenticated) may read `/portalConfig/main`, visible `/sections/{sectionId}` (`visible == true`), and published `/chronicles/{chronicleId}` (`published == true`). Unpublished drafts (`published == false`) are strictly inaccessible to non-admin readers.
-2. **Hardened Admin Write Gate (Bootstrapped Owner + UID-Bound Email/Password Co-Admins)**:
+2. **Hardened Admin Write Gate (Bootstrapped Owner + Active UID-Bound Co-Admins)**:
    - The bootstrapped owner (`cy.santex@gmail.com`) must satisfy `request.auth.token.email_verified == true`.
-   - Invited authors authenticate with Firebase Auth Email/Password (no Google account required) and are authorized strictly by their unforgeable Firebase Auth UID at `/admins/$(request.auth.uid)`. Passwords are NEVER stored in Firestore; Firebase Auth handles all credential hashing and verification.
+   - Invited authors authenticate with Firebase Auth Email/Password (no Google account required) and are authorized strictly by their unforgeable Firebase Auth UID at `/admins/$(request.auth.uid)` **AND** must have `active == true`. Deactivating a co-admin (`active: false`) synchronously revokes all write and draft permissions without needing to delete and recreate their Firebase Auth account.
 3. **PII Isolation & Tiered State Transition (`/admins/{adminUid}`)**:
    - Admin records contain email PII and are never publicly readable.
-   - Only the bootstrapped owner can `list`, `create`, `delete`, or perform administrative updates on `/admins/{adminUid}`.
-   - An authorized co-admin may only `get` their own `/admins/$(request.auth.uid)` document and perform one tightly constrained Tier-2 update: flipping `mustChangePassword` from `true` to `false` (alongside `updatedAt == request.time`) upon setting their private password.
+   - Only the bootstrapped owner can `list`, `create`, `delete`, or toggle `active`/`label` on `/admins/{adminUid}`.
+   - An authorized co-admin may only `get` their own `/admins/$(request.auth.uid)` document and cannot reactivate themselves (`active` is strictly owner-controlled).
 4. **Optional Creative Fields with Strict Boundaries**: Chronicles allow empty strings for `title`, `description`, `fictionalDate`, `illustrationUrl`, `illustrationDriveFileId`, `illustrationCaption`, `content`, and `sectionId` while strictly enforcing string types, exact allowlisted keys, and maximum byte/character lengths.
 5. **Relational & Temporal Integrity**:
    - `createdAt`, `authorUid`, `uid`, `email`, and `addedByUid` are immutable after creation.

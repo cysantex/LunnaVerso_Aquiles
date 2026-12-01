@@ -26,6 +26,7 @@ import {
   db,
   handleFirestoreError,
   OperationType,
+  PATTERNS,
 } from './lib/firebase';
 import {
   checkIsAuthorizedAdmin,
@@ -85,6 +86,7 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
   const [isBootstrappedAdmin, setIsBootstrappedAdmin] = useState(false);
+  const [isDeactivated, setIsDeactivated] = useState(false);
   const [mustChangePassword, setMustChangePassword] = useState(false);
 
   const [portalConfig, setPortalConfig] = useState<PortalConfig>(DEFAULT_PORTAL_CONFIG);
@@ -112,6 +114,7 @@ export default function App() {
       if (!currentUser) {
         setIsAdmin(false);
         setIsBootstrappedAdmin(false);
+        setIsDeactivated(false);
         setMustChangePassword(false);
         setStudioOpen(false);
         setAuthReady(true);
@@ -125,8 +128,11 @@ export default function App() {
         .then((status) => {
           setIsAdmin(status.isAdmin);
           setIsBootstrappedAdmin(status.isBootstrapped);
+          setIsDeactivated(status.isDeactivated);
           setMustChangePassword(status.mustChangePassword);
-          if (status.isAdmin && status.mustChangePassword) {
+          if (!status.isAdmin) {
+            setStudioOpen(false);
+          } else if (status.mustChangePassword) {
             setStudioOpen(false);
             setLoginModalOpen(true);
           }
@@ -134,7 +140,9 @@ export default function App() {
         .catch(() => {
           setIsAdmin(false);
           setIsBootstrappedAdmin(false);
+          setIsDeactivated(false);
           setMustChangePassword(false);
+          setStudioOpen(false);
         })
         .finally(() => {
           setAuthReady(true);
@@ -142,6 +150,35 @@ export default function App() {
     });
     return () => unsub();
   }, []);
+
+  // 1b. Real-time revocation/reactivation listener for signed-in co-admins
+  useEffect(() => {
+    if (!authReady || !user || isBootstrappedAdmin || !PATTERNS.docId.test(user.uid)) {
+      return;
+    }
+    const unsubSelfAdmin = onSnapshot(
+      doc(db, 'admins', user.uid),
+      (snap) => {
+        if (!snap.exists()) {
+          setIsAdmin(false);
+          setIsDeactivated(false);
+          setStudioOpen(false);
+          return;
+        }
+        const isActive = snap.data().active !== false;
+        setIsAdmin(isActive);
+        setIsDeactivated(!isActive);
+        if (!isActive) {
+          setStudioOpen(false);
+        }
+      },
+      () => {
+        setIsAdmin(false);
+        setStudioOpen(false);
+      }
+    );
+    return () => unsubSelfAdmin();
+  }, [authReady, user, isBootstrappedAdmin]);
 
   // 2. Public Firestore listeners (portalConfig/main, visible sections, published chronicles)
   useEffect(() => {
@@ -268,6 +305,7 @@ export default function App() {
               email: String(d.data().email ?? d.id),
               label: String(d.data().label ?? 'Autora'),
               addedByUid: String(d.data().addedByUid ?? ''),
+              active: d.data().active !== false,
               mustChangePassword: Boolean(d.data().mustChangePassword),
               createdAt: d.data().createdAt,
               updatedAt: d.data().updatedAt,
@@ -1114,6 +1152,7 @@ export default function App() {
         open={loginModalOpen}
         user={user}
         isAdmin={isAdmin}
+        isDeactivated={isDeactivated}
         mustChangePassword={mustChangePassword}
         onClose={() => setLoginModalOpen(false)}
         onAdminReady={() => {

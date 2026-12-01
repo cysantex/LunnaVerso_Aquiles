@@ -260,6 +260,10 @@
           "maxLength": 128,
           "description": "UID of the bootstrapped admin who created this account"
         },
+        "active": {
+          "type": "boolean",
+          "description": "Whether this co-admin currently has active editorial access (can be deactivated and reactivated without deleting the Auth account)"
+        },
         "mustChangePassword": {
           "type": "boolean",
           "description": "True until the author replaces the temporary initial password with her own private password"
@@ -275,7 +279,7 @@
           "description": "Server timestamp of the last status update"
         }
       },
-      "required": ["uid", "email", "label", "addedByUid", "mustChangePassword", "createdAt", "updatedAt"]
+      "required": ["uid", "email", "label", "addedByUid", "active", "mustChangePassword", "createdAt", "updatedAt"]
     }
   },
   "firestore": {

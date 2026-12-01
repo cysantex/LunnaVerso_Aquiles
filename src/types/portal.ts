@@ -56,6 +56,7 @@ export interface AdminMember {
   email: string;
   label: string;
   addedByUid: string;
+  active: boolean;
   mustChangePassword: boolean;
   createdAt?: unknown;
   updatedAt?: unknown;

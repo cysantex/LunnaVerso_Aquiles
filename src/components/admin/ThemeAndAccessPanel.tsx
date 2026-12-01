@@ -5,13 +5,15 @@ import {
   Link2,
   Mail,
   RotateCcw,
-  Trash2,
+  UserCheck,
   UserPlus,
+  UserX,
 } from 'lucide-react';
 import { extractDriveFileIdFromUrl, normalizeIllustrationInput } from '../../lib/driveClient';
 import {
   FIREBASE_CONSOLE_AUTH_DOMAINS_URL,
   FIREBASE_CONSOLE_AUTH_PROVIDERS_URL,
+  FIREBASE_CONSOLE_AUTH_USERS_URL,
   formatAuthError,
   LIMITS,
   PORTAL_PUBLIC_URL,
@@ -30,7 +32,8 @@ interface ThemeAndAccessPanelProps {
   saving: boolean;
   onSaveConfig: (next: PortalConfig) => Promise<void>;
   onAddAdmin: (email: string, label: string) => Promise<AuthorInviteResult>;
-  onRequestRemoveAdmin: (member: AdminMember) => void;
+  onRequestDeactivateAdmin: (member: AdminMember) => void;
+  onReactivateAdmin: (member: AdminMember) => Promise<void>;
 }
 
 export function ThemeAndAccessPanel({
@@ -40,15 +43,19 @@ export function ThemeAndAccessPanel({
   saving,
   onSaveConfig,
   onAddAdmin,
-  onRequestRemoveAdmin,
+  onRequestDeactivateAdmin,
+  onReactivateAdmin,
 }: ThemeAndAccessPanelProps) {
   const [draft, setDraft] = useState<PortalConfig>(config);
   const [newAdminEmail, setNewAdminEmail] = useState('');
   const [newAdminLabel, setNewAdminLabel] = useState('Autora');
   const [lastInvite, setLastInvite] = useState<AuthorInviteResult | null>(null);
   const [resettingEmail, setResettingEmail] = useState<string | null>(null);
+  const [reactivatingUid, setReactivatingUid] = useState<string | null>(null);
   const [feedback, setFeedback] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [inviteFeedback, setInviteFeedback] = useState('');
+  const [inviteError, setInviteError] = useState('');
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -62,37 +69,80 @@ export function ThemeAndAccessPanel({
     }
   };
 
+  const handleReactivate = async (member: AdminMember) => {
+    setReactivatingUid(member.uid);
+    setInviteError('');
+    setInviteFeedback('');
+    setLastInvite(null);
+    try {
+      await onReactivateAdmin(member);
+      setInviteFeedback(
+        `Acesso de ${member.email} reativado com sucesso! Ela já pode entrar no portal usando a mesma senha (ou usar “Reenviar e-mail de senha”).`
+      );
+    } catch (err) {
+      setInviteError(
+        err instanceof Error ? err.message : 'Não foi possível reativar este acesso.'
+      );
+    } finally {
+      setReactivatingUid(null);
+    }
+  };
+
   const handleInviteAdmin = async (e: React.FormEvent) => {
     e.preventDefault();
-    setFeedback('');
-    setErrorMsg('');
+    setInviteFeedback('');
+    setInviteError('');
     setLastInvite(null);
+
+    const normalized = newAdminEmail.trim().toLowerCase();
+    const existingMember = adminMembers.find(
+      (m) => m.email.trim().toLowerCase() === normalized
+    );
+    if (existingMember) {
+      if (!existingMember.active) {
+        await handleReactivate(existingMember);
+        setNewAdminEmail('');
+        setNewAdminLabel('Autora');
+        return;
+      }
+      setInviteFeedback(
+        `O e-mail ${existingMember.email} já está cadastrado e com acesso ativo na lista abaixo.`
+      );
+      return;
+    }
+
     try {
       const result = await onAddAdmin(newAdminEmail, newAdminLabel);
       setLastInvite(result);
       setNewAdminEmail('');
       setNewAdminLabel('Autora');
-      setFeedback(
-        `Convite enviado por e-mail para ${result.email}! Ela receberá o link para criar a própria senha e acessar o portal.`
-      );
+      if (result.emailSent) {
+        setInviteFeedback('');
+      } else {
+        setInviteError(
+          `O acesso de ${result.email} foi salvo no banco de dados, mas não foi possível enviar o e-mail agora (${result.emailError ?? 'erro temporário'}). Clique em “Reenviar e-mail de senha” abaixo.`
+        );
+      }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Não foi possível cadastrar o acesso.');
+      setInviteError(
+        err instanceof Error ? err.message : 'Não foi possível cadastrar o acesso.'
+      );
     }
   };
 
   const handleSendReset = async (email: string) => {
     setResettingEmail(email);
-    setErrorMsg('');
-    setFeedback('');
+    setInviteError('');
+    setInviteFeedback('');
     try {
       const { continueUrlApplied } = await requestPasswordReset(email);
-      setFeedback(
+      setInviteFeedback(
         continueUrlApplied
           ? `Novo e-mail de acesso/senha enviado para ${email} com link para ${PORTAL_PUBLIC_URL}.`
           : `Novo e-mail de acesso/senha enviado para ${email}.`
       );
     } catch (err) {
-      setErrorMsg(formatAuthError(err));
+      setInviteError(formatAuthError(err));
     } finally {
       setResettingEmail(null);
     }
@@ -498,31 +548,63 @@ export function ThemeAndAccessPanel({
           <div>
             <h4 className="font-serif text-2xl font-medium">Acesso de Administradoras</h4>
             <p className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--portal-muted)' }}>
-              Cadastre o e-mail da autora abaixo. Nenhuma senha é exibida na tela: ela recebe
-              automaticamente um e-mail com o link seguro para definir a própria senha e entrar no
-              portal ({PORTAL_PUBLIC_URL}) — sem precisar usar conta do Google.
+              Cadastre o e-mail da autora abaixo. Ela recebe automaticamente um e-mail com o link
+              para definir a própria senha e entrar no portal ({PORTAL_PUBLIC_URL}) — sem precisar
+              usar conta do Google. Quando quiser bloquear ou devolver o acesso, basta usar{' '}
+              <strong>Desativar</strong> ou <strong>Reativar</strong> na lista abaixo.
             </p>
           </div>
 
-          {errorMsg && errorMsg.includes('Firebase Console') && (
+          {inviteError && (
             <div
               className="p-4 border text-xs leading-relaxed space-y-2"
               style={{
-                borderColor: 'rgba(239,68,68,0.4)',
+                borderColor: 'rgba(239,68,68,0.45)',
+                backgroundColor: 'var(--portal-bg)',
+              }}
+              role="alert"
+            >
+              <p className="text-red-400">{inviteError}</p>
+              {inviteError.includes('Sign-in method') && (
+                <a
+                  href={FIREBASE_CONSOLE_AUTH_PROVIDERS_URL}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 underline font-medium"
+                  style={{ color: 'var(--portal-text)' }}
+                >
+                  Ativar “E-mail/senha” no Firebase Console
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              )}
+              {inviteError.includes('Authentication → Users') && (
+                <a
+                  href={FIREBASE_CONSOLE_AUTH_USERS_URL}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 underline font-medium"
+                  style={{ color: 'var(--portal-text)' }}
+                >
+                  Abrir Authentication → Users no Firebase Console
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              )}
+            </div>
+          )}
+
+          {inviteFeedback && (
+            <div
+              className="p-4 border text-xs leading-relaxed flex items-start gap-2"
+              style={{
+                borderColor: 'var(--portal-accent)',
                 backgroundColor: 'var(--portal-bg)',
               }}
             >
-              <p className="text-red-400">{errorMsg}</p>
-              <a
-                href={FIREBASE_CONSOLE_AUTH_PROVIDERS_URL}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1.5 underline font-medium"
-                style={{ color: 'var(--portal-text)' }}
-              >
-                Ativar “E-mail/senha” no Firebase Console
-                <ExternalLink className="w-3.5 h-3.5" />
-              </a>
+              <Check
+                className="w-4 h-4 shrink-0 mt-0.5"
+                style={{ color: 'var(--portal-accent)' }}
+              />
+              <span>{inviteFeedback}</span>
             </div>
           )}
 
@@ -561,12 +643,12 @@ export function ThemeAndAccessPanel({
               }}
             >
               <UserPlus className="w-4 h-4" />
-              Enviar convite
+              {saving ? 'Cadastrando...' : 'Enviar convite'}
             </button>
           </form>
 
           {/* Email Dispatch Confirmation (NO password ever shown on screen) */}
-          {lastInvite && (
+          {lastInvite && lastInvite.emailSent && (
             <div
               className="p-5 border space-y-2.5"
               style={{
@@ -581,7 +663,7 @@ export function ThemeAndAccessPanel({
                 />
                 <div className="space-y-1.5 text-xs leading-relaxed">
                   <p className="font-medium" style={{ color: 'var(--portal-text)' }}>
-                    E-mail de primeiro acesso enviado para {lastInvite.email}
+                    E-mail cadastrado e convite enviado para {lastInvite.email}
                   </p>
                   <p style={{ color: 'var(--portal-muted)' }}>
                     A autora receberá o link para cadastrar a própria senha e acessar{' '}
@@ -613,47 +695,84 @@ export function ThemeAndAccessPanel({
 
           {adminMembers.length > 0 && (
             <div className="space-y-2">
-              {adminMembers.map((member) => (
-                <div
-                  key={member.uid}
-                  className="px-4 py-3 border flex flex-wrap items-center justify-between gap-4"
-                  style={{
-                    borderColor: 'var(--portal-border)',
-                    backgroundColor: 'var(--portal-bg)',
-                  }}
-                >
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium truncate">{member.email}</p>
-                    <p className="text-xs flex flex-wrap items-center gap-2" style={{ color: 'var(--portal-muted)' }}>
-                      <span>{member.label}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>Acesso ativo por e-mail e senha</span>
-                    </p>
+              {adminMembers.map((member) => {
+                const isReactivating = reactivatingUid === member.uid;
+                return (
+                  <div
+                    key={member.uid}
+                    className={`px-4 py-3 border flex flex-wrap items-center justify-between gap-4 transition-opacity ${
+                      member.active ? '' : 'opacity-75'
+                    }`}
+                    style={{
+                      borderColor: 'var(--portal-border)',
+                      backgroundColor: 'var(--portal-bg)',
+                    }}
+                  >
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium truncate">{member.email}</p>
+                      <p
+                        className="text-xs flex flex-wrap items-center gap-2"
+                        style={{ color: 'var(--portal-muted)' }}
+                      >
+                        <span>{member.label}</span>
+                        <span aria-hidden="true">·</span>
+                        {member.active ? (
+                          <span style={{ color: 'var(--portal-accent)' }}>
+                            Acesso ativo por e-mail e senha
+                          </span>
+                        ) : (
+                          <span className="text-amber-400">Acesso desativado</span>
+                        )}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {member.active ? (
+                        <>
+                          <button
+                            type="button"
+                            disabled={resettingEmail === member.email || saving}
+                            onClick={() => void handleSendReset(member.email)}
+                            title="Reenviar e-mail para criar ou redefinir senha"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs border cursor-pointer whitespace-nowrap disabled:opacity-50"
+                            style={{ borderColor: 'var(--portal-border-strong)' }}
+                          >
+                            <Mail className="w-3.5 h-3.5" />
+                            {resettingEmail === member.email
+                              ? 'Enviando...'
+                              : 'Reenviar e-mail de senha'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={saving}
+                            onClick={() => onRequestDeactivateAdmin(member)}
+                            aria-label={`Desativar acesso de ${member.email}`}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-red-400 border cursor-pointer whitespace-nowrap disabled:opacity-50"
+                            style={{ borderColor: 'var(--portal-border-strong)' }}
+                          >
+                            <UserX className="w-3.5 h-3.5" />
+                            Desativar
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={isReactivating || saving}
+                          onClick={() => void handleReactivate(member)}
+                          aria-label={`Reativar acesso de ${member.email}`}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium transition-opacity hover:opacity-90 cursor-pointer whitespace-nowrap disabled:opacity-50"
+                          style={{
+                            backgroundColor: 'var(--portal-accent)',
+                            color: 'var(--portal-accent-fg)',
+                          }}
+                        >
+                          <UserCheck className="w-3.5 h-3.5" />
+                          {isReactivating ? 'Reativando...' : 'Reativar acesso'}
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      disabled={resettingEmail === member.email}
-                      onClick={() => void handleSendReset(member.email)}
-                      title="Reenviar e-mail para criar ou redefinir senha"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs border cursor-pointer whitespace-nowrap disabled:opacity-50"
-                      style={{ borderColor: 'var(--portal-border-strong)' }}
-                    >
-                      <Mail className="w-3.5 h-3.5" />
-                      {resettingEmail === member.email ? 'Enviando...' : 'Reenviar e-mail de senha'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onRequestRemoveAdmin(member)}
-                      aria-label={`Remover ${member.email}`}
-                      className="p-2 text-red-400 border cursor-pointer shrink-0"
-                      style={{ borderColor: 'var(--portal-border)' }}
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

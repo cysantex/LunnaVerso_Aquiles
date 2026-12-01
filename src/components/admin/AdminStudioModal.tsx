@@ -20,9 +20,9 @@ import {
   createSection,
   deleteChronicle,
   deleteSectionSafely,
-  removeAdminMember,
   savePortalConfig,
   seedStarterPortalData,
+  setAdminMemberActive,
   updateChronicle,
   updateSection,
   type ChronicleInput,
@@ -87,7 +87,7 @@ export function AdminStudioModal({
   const [pendingDelete, setPendingDelete] = useState<
     | { type: 'chronicle'; item: Chronicle }
     | { type: 'section'; item: PortalSection }
-    | { type: 'admin'; item: AdminMember }
+    | { type: 'deactivateAdmin'; item: AdminMember }
     | null
   >(null);
 
@@ -160,12 +160,12 @@ export function AdminStudioModal({
         await deleteChronicle(pendingDelete.item.id);
       } else if (pendingDelete.type === 'section') {
         await deleteSectionSafely(pendingDelete.item.id, chronicles);
-      } else if (pendingDelete.type === 'admin') {
-        await removeAdminMember(pendingDelete.item.uid);
+      } else if (pendingDelete.type === 'deactivateAdmin') {
+        await setAdminMemberActive(pendingDelete.item.uid, false);
       }
       setPendingDelete(null);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Erro ao excluir item.');
+      setActionError(err instanceof Error ? err.message : 'Erro ao concluir ação.');
     } finally {
       setBusy(false);
     }
@@ -613,7 +613,17 @@ export function AdminStudioModal({
                   setBusy(false);
                 }
               }}
-              onRequestRemoveAdmin={(item) => setPendingDelete({ type: 'admin', item })}
+              onRequestDeactivateAdmin={(item) =>
+                setPendingDelete({ type: 'deactivateAdmin', item })
+              }
+              onReactivateAdmin={async (item) => {
+                setBusy(true);
+                try {
+                  await setAdminMemberActive(item.uid, true);
+                } finally {
+                  setBusy(false);
+                }
+              }}
             />
           )}
         </div>
@@ -746,7 +756,7 @@ export function AdminStudioModal({
         </div>
       )}
 
-      {/* Explicit Confirmation Dialog for all destructive actions */}
+      {/* Explicit Confirmation Dialog for destructive / revocation actions */}
       <ConfirmDialog
         open={Boolean(pendingDelete)}
         title={
@@ -754,18 +764,18 @@ export function AdminStudioModal({
             ? 'Excluir crônica?'
             : pendingDelete?.type === 'section'
             ? 'Excluir divisão?'
-            : 'Remover acesso de administradora?'
+            : 'Desativar acesso da autora?'
         }
         description={
           pendingDelete?.type === 'chronicle'
             ? `Esta ação removerá permanentemente "${pendingDelete.item.title || 'esta crônica'}" do portal.`
             : pendingDelete?.type === 'section'
             ? `A divisão "${pendingDelete.item.name}" será excluída. As crônicas vinculadas a ela continuarão salvas no arquivo geral.`
-            : pendingDelete?.type === 'admin'
-            ? `O e-mail ${pendingDelete.item.email} perderá o acesso de edição ao Painel ADM.`
+            : pendingDelete?.type === 'deactivateAdmin'
+            ? `O acesso de ${pendingDelete.item.email} ao Painel ADM será bloqueado imediatamente. Você poderá reativar este mesmo e-mail quando quiser, sem precisar recriar a conta.`
             : ''
         }
-        confirmLabel="Excluir"
+        confirmLabel={pendingDelete?.type === 'deactivateAdmin' ? 'Desativar' : 'Excluir'}
         destructive
         busy={busy}
         onConfirm={() => void handleConfirmDelete()}
