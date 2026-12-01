@@ -1,22 +1,23 @@
 import { useState } from 'react';
 import {
   Check,
-  Copy,
   ExternalLink,
-  KeyRound,
   Link2,
+  Mail,
   RotateCcw,
   Trash2,
   UserPlus,
 } from 'lucide-react';
 import { extractDriveFileIdFromUrl, normalizeIllustrationInput } from '../../lib/driveClient';
 import {
+  FIREBASE_CONSOLE_AUTH_DOMAINS_URL,
   FIREBASE_CONSOLE_AUTH_PROVIDERS_URL,
   formatAuthError,
   LIMITS,
+  PORTAL_PUBLIC_URL,
   requestPasswordReset,
 } from '../../lib/firebase';
-import type { CreatedAuthorCredentials } from '../../lib/portalService';
+import type { AuthorInviteResult } from '../../lib/portalService';
 import { CURATED_GALLERY, DEFAULT_PORTAL_CONFIG } from '../../lib/starterData';
 import { THEME_PRESETS } from '../../lib/themes';
 import type { AdminMember, PortalConfig, ThemePresetId } from '../../types/portal';
@@ -28,7 +29,7 @@ interface ThemeAndAccessPanelProps {
   adminMembers: AdminMember[];
   saving: boolean;
   onSaveConfig: (next: PortalConfig) => Promise<void>;
-  onAddAdmin: (email: string, label: string) => Promise<CreatedAuthorCredentials>;
+  onAddAdmin: (email: string, label: string) => Promise<AuthorInviteResult>;
   onRequestRemoveAdmin: (member: AdminMember) => void;
 }
 
@@ -44,9 +45,7 @@ export function ThemeAndAccessPanel({
   const [draft, setDraft] = useState<PortalConfig>(config);
   const [newAdminEmail, setNewAdminEmail] = useState('');
   const [newAdminLabel, setNewAdminLabel] = useState('Autora');
-  const [createdCredentials, setCreatedCredentials] =
-    useState<CreatedAuthorCredentials | null>(null);
-  const [copiedInvite, setCopiedInvite] = useState(false);
+  const [lastInvite, setLastInvite] = useState<AuthorInviteResult | null>(null);
   const [resettingEmail, setResettingEmail] = useState<string | null>(null);
   const [feedback, setFeedback] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
@@ -67,38 +66,17 @@ export function ThemeAndAccessPanel({
     e.preventDefault();
     setFeedback('');
     setErrorMsg('');
-    setCopiedInvite(false);
+    setLastInvite(null);
     try {
-      const creds = await onAddAdmin(newAdminEmail, newAdminLabel);
-      setCreatedCredentials(creds);
+      const result = await onAddAdmin(newAdminEmail, newAdminLabel);
+      setLastInvite(result);
       setNewAdminEmail('');
       setNewAdminLabel('Autora');
       setFeedback(
-        'Acesso criado! Copie a senha inicial abaixo e envie para a autora — ela definirá a própria senha no primeiro acesso.'
+        `Convite enviado por e-mail para ${result.email}! Ela receberá o link para criar a própria senha e acessar o portal.`
       );
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Não foi possível cadastrar o acesso.');
-    }
-  };
-
-  const handleCopyInvite = async () => {
-    if (!createdCredentials) return;
-    const portalUrl = typeof window !== 'undefined' ? window.location.origin : '';
-    const inviteText = [
-      `Seu acesso ao portal ${draft.siteTitle || 'Aquiles'} está pronto!`,
-      portalUrl ? `Link: ${portalUrl}` : '',
-      `Clique em "Área da Autora" e entre com:`,
-      `E-mail: ${createdCredentials.email}`,
-      `Senha inicial: ${createdCredentials.initialPassword}`,
-      `(No primeiro acesso, o portal vai pedir para você criar uma senha pessoal só sua.)`,
-    ]
-      .filter(Boolean)
-      .join('\n');
-    try {
-      await navigator.clipboard.writeText(inviteText);
-      setCopiedInvite(true);
-    } catch {
-      setCopiedInvite(false);
     }
   };
 
@@ -107,8 +85,12 @@ export function ThemeAndAccessPanel({
     setErrorMsg('');
     setFeedback('');
     try {
-      await requestPasswordReset(email);
-      setFeedback(`Link de redefinição de senha enviado para ${email}.`);
+      const { continueUrlApplied } = await requestPasswordReset(email);
+      setFeedback(
+        continueUrlApplied
+          ? `Novo e-mail de acesso/senha enviado para ${email} com link para ${PORTAL_PUBLIC_URL}.`
+          : `Novo e-mail de acesso/senha enviado para ${email}.`
+      );
     } catch (err) {
       setErrorMsg(formatAuthError(err));
     } finally {
@@ -516,9 +498,9 @@ export function ThemeAndAccessPanel({
           <div>
             <h4 className="font-serif text-2xl font-medium">Acesso de Administradoras</h4>
             <p className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--portal-muted)' }}>
-              Cadastre o e-mail da autora para gerar uma senha inicial de acesso. Ela entra apenas
-              com e-mail e senha (sem precisar usar conta do Google) e cadastra a própria senha
-              pessoal logo no primeiro login.
+              Cadastre o e-mail da autora abaixo. Nenhuma senha é exibida na tela: ela recebe
+              automaticamente um e-mail com o link seguro para definir a própria senha e entrar no
+              portal ({PORTAL_PUBLIC_URL}) — sem precisar usar conta do Google.
             </p>
           </div>
 
@@ -579,92 +561,52 @@ export function ThemeAndAccessPanel({
               }}
             >
               <UserPlus className="w-4 h-4" />
-              Criar acesso
+              Enviar convite
             </button>
           </form>
 
-          {/* One-Time Temporary Initial Password Card */}
-          {createdCredentials && (
+          {/* Email Dispatch Confirmation (NO password ever shown on screen) */}
+          {lastInvite && (
             <div
-              className="p-5 border space-y-4"
+              className="p-5 border space-y-2.5"
               style={{
                 borderColor: 'var(--portal-accent)',
                 backgroundColor: 'var(--portal-bg)',
               }}
             >
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <p
-                    className="text-xs font-mono uppercase tracking-wider mb-1"
-                    style={{ color: 'var(--portal-accent)' }}
-                  >
-                    Senha inicial gerada (exibida apenas uma vez)
+              <div className="flex items-start gap-2.5">
+                <Check
+                  className="w-4 h-4 shrink-0 mt-0.5"
+                  style={{ color: 'var(--portal-accent)' }}
+                />
+                <div className="space-y-1.5 text-xs leading-relaxed">
+                  <p className="font-medium" style={{ color: 'var(--portal-text)' }}>
+                    E-mail de primeiro acesso enviado para {lastInvite.email}
                   </p>
-                  <p className="text-xs leading-relaxed" style={{ color: 'var(--portal-muted)' }}>
-                    Envie os dados abaixo para <strong>{createdCredentials.email}</strong>. Por
-                    segurança, esta senha não fica salva no banco de dados e será trocada
-                    obrigatoriamente pela autora no primeiro acesso.
+                  <p style={{ color: 'var(--portal-muted)' }}>
+                    A autora receberá o link para cadastrar a própria senha e acessar{' '}
+                    <span className="font-mono">{PORTAL_PUBLIC_URL}</span> (peça para conferir
+                    também a caixa de spam, caso não apareça em 1 minuto).
                   </p>
-                </div>
-              </div>
-
-              <div
-                className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 border font-mono text-xs"
-                style={{
-                  borderColor: 'var(--portal-border-strong)',
-                  backgroundColor: 'var(--portal-surface)',
-                }}
-              >
-                <div>
-                  <span className="block text-[10px] uppercase opacity-60 mb-1">E-mail</span>
-                  <span className="break-all select-all">{createdCredentials.email}</span>
-                </div>
-                <div>
-                  <span className="block text-[10px] uppercase opacity-60 mb-1">
-                    Senha inicial
-                  </span>
-                  <span
-                    className="text-sm font-semibold tracking-wider select-all"
-                    style={{ color: 'var(--portal-accent)' }}
-                  >
-                    {createdCredentials.initialPassword}
-                  </span>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <button
-                  type="button"
-                  onClick={() => void handleCopyInvite()}
-                  className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium transition-opacity hover:opacity-90 cursor-pointer whitespace-nowrap"
-                  style={{
-                    backgroundColor: 'var(--portal-accent)',
-                    color: 'var(--portal-accent-fg)',
-                  }}
-                >
-                  {copiedInvite ? (
-                    <>
-                      <Check className="w-3.5 h-3.5" />
-                      Convite copiado!
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3.5 h-3.5" />
-                      Copiar convite completo
-                    </>
+                  {!lastInvite.continueUrlApplied && (
+                    <p style={{ color: 'var(--portal-muted)' }}>
+                      Dica: para o botão final do e-mail redirecionar automaticamente para{' '}
+                      <span className="font-mono">lunnaverso-aquiles.onrender.com</span>, adicione
+                      esse domínio em{' '}
+                      <a
+                        href={FIREBASE_CONSOLE_AUTH_DOMAINS_URL}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 underline font-medium"
+                        style={{ color: 'var(--portal-text)' }}
+                      >
+                        Domínios autorizados no Firebase Console
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                      .
+                    </p>
                   )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCreatedCredentials(null);
-                    setCopiedInvite(false);
-                  }}
-                  className="text-xs underline cursor-pointer"
-                  style={{ color: 'var(--portal-muted)' }}
-                >
-                  Já anotei, ocultar senha
-                </button>
+                </div>
               </div>
             </div>
           )}
@@ -685,17 +627,7 @@ export function ThemeAndAccessPanel({
                     <p className="text-xs flex flex-wrap items-center gap-2" style={{ color: 'var(--portal-muted)' }}>
                       <span>{member.label}</span>
                       <span aria-hidden="true">·</span>
-                      <span
-                        style={{
-                          color: member.mustChangePassword
-                            ? 'var(--portal-accent)'
-                            : 'var(--portal-muted)',
-                        }}
-                      >
-                        {member.mustChangePassword
-                          ? 'Aguardando definir senha pessoal'
-                          : 'Senha pessoal ativa'}
-                      </span>
+                      <span>Acesso ativo por e-mail e senha</span>
                     </p>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
@@ -703,12 +635,12 @@ export function ThemeAndAccessPanel({
                       type="button"
                       disabled={resettingEmail === member.email}
                       onClick={() => void handleSendReset(member.email)}
-                      title="Enviar e-mail de redefinição de senha"
+                      title="Reenviar e-mail para criar ou redefinir senha"
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs border cursor-pointer whitespace-nowrap disabled:opacity-50"
                       style={{ borderColor: 'var(--portal-border-strong)' }}
                     >
-                      <KeyRound className="w-3.5 h-3.5" />
-                      {resettingEmail === member.email ? 'Enviando...' : 'Redefinir senha'}
+                      <Mail className="w-3.5 h-3.5" />
+                      {resettingEmail === member.email ? 'Enviando...' : 'Reenviar e-mail de senha'}
                     </button>
                     <button
                       type="button"

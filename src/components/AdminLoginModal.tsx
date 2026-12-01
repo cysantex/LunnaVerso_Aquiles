@@ -285,8 +285,8 @@ export function AdminLoginModal({
           ) : (
             <div className="space-y-6">
               <p className="text-sm leading-relaxed" style={{ color: 'var(--portal-muted)' }}>
-                Entre com o e-mail e a senha fornecidos para publicar crônicas, ilustrações e
-                organizar o portal — sem precisar vincular sua conta do Google.
+                Entre com seu e-mail cadastrado e a senha criada pelo link enviado para a sua caixa
+                de entrada — sem precisar vincular sua conta do Google.
               </p>
 
               <form onSubmit={(e) => void handleEmailSignIn(e)} className="space-y-4">

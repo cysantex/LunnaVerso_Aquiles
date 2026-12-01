@@ -11,11 +11,10 @@ import {
 import {
   BOOTSTRAPPED_ADMIN_EMAIL,
   clampString,
-  createAuthorAuthAccount,
+  createAuthorAuthAccountAndSendEmail,
   db,
   formatAuthError,
   generateSafeDocId,
-  generateTemporaryPassword,
   handleFirestoreError,
   LIMITS,
   OperationType,
@@ -305,48 +304,47 @@ export async function deleteChronicle(chronicleId: string): Promise<void> {
   }
 }
 
-export interface CreatedAuthorCredentials {
+export interface AuthorInviteResult {
   uid: string;
   email: string;
   label: string;
-  initialPassword: string;
+  continueUrlApplied: boolean;
 }
 
 export async function addAdminMember(
   email: string,
   label: string,
   addedByUid: string
-): Promise<CreatedAuthorCredentials> {
+): Promise<AuthorInviteResult> {
   const normalized = clampString(email.toLowerCase(), LIMITS.adminEmail);
   if (!PATTERNS.email.test(normalized)) {
     throw new Error('Informe um endereço de e-mail válido.');
   }
   const safeLabel = clampString(label, LIMITS.adminLabel) || 'Autora';
-  const initialPassword = generateTemporaryPassword();
 
-  let newAuthorUid: string;
+  let provisionResult: { uid: string; continueUrlApplied: boolean };
   try {
-    newAuthorUid = await createAuthorAuthAccount(normalized, initialPassword);
+    provisionResult = await createAuthorAuthAccountAndSendEmail(normalized);
   } catch (error) {
     throw new Error(formatAuthError(error));
   }
 
-  const path = `admins/${newAuthorUid}`;
+  const path = `admins/${provisionResult.uid}`;
   try {
-    await setDoc(doc(db, 'admins', newAuthorUid), {
-      uid: newAuthorUid,
+    await setDoc(doc(db, 'admins', provisionResult.uid), {
+      uid: provisionResult.uid,
       email: normalized,
       label: safeLabel,
       addedByUid,
-      mustChangePassword: true,
+      mustChangePassword: false,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
     return {
-      uid: newAuthorUid,
+      uid: provisionResult.uid,
       email: normalized,
       label: safeLabel,
-      initialPassword,
+      continueUrlApplied: provisionResult.continueUrlApplied,
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);

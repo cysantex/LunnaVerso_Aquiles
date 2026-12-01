@@ -16,11 +16,14 @@ import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'cy.santex@gmail.com';
+export const PORTAL_PUBLIC_URL = 'https://lunnaverso-aquiles.onrender.com/';
 export const FIREBASE_CONSOLE_AUTH_PROVIDERS_URL = `https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/providers`;
+export const FIREBASE_CONSOLE_AUTH_DOMAINS_URL = `https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/settings`;
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
+auth.languageCode = 'pt-BR';
 
 const AUTHOR_PROVISIONING_APP_NAME = 'author-account-provisioning';
 
@@ -28,7 +31,9 @@ function getSecondaryProvisioningAuth() {
   const existing = getApps().find((a) => a.name === AUTHOR_PROVISIONING_APP_NAME);
   const secondaryApp =
     existing ?? initializeApp(firebaseConfig, AUTHOR_PROVISIONING_APP_NAME);
-  return getAuth(secondaryApp);
+  const secondaryAuth = getAuth(secondaryApp);
+  secondaryAuth.languageCode = 'pt-BR';
+  return secondaryAuth;
 }
 
 const adminAuthProvider = new GoogleAuthProvider();
@@ -49,58 +54,67 @@ export async function signInAdminWithEmail(
 }
 
 /**
- * Generates a high-entropy 12-character temporary password (formatted XXXX-XXXX-XXXX)
- * using Web Crypto without ambiguous characters (0/O/1/l/I). Never stored in Firestore.
+ * Generates an internal high-entropy bootstrap secret solely to create the Firebase Auth
+ * record before immediately emailing the user a secure password-setup link.
+ * Never displayed, logged, or persisted in Firestore.
  */
-export function generateTemporaryPassword(): string {
-  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
-  const lower = 'abcdefghijkmnopqrstuvwxyz';
-  const digits = '23456789';
-  const all = upper + lower + digits;
-
-  const pick = (alphabet: string) => {
-    const arr = new Uint32Array(1);
-    crypto.getRandomValues(arr);
-    return alphabet[arr[0] % alphabet.length];
-  };
-
-  // Guarantee character class diversity
-  const chars: string[] = [pick(upper), pick(lower), pick(digits)];
-  while (chars.length < 12) {
-    chars.push(pick(all));
-  }
-
-  // Fisher-Yates shuffle with Web Crypto
-  const rand = new Uint32Array(chars.length);
+function generateInternalBootstrapSecret(): string {
+  const alphabet =
+    'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%^&*';
+  const rand = new Uint32Array(32);
   crypto.getRandomValues(rand);
-  for (let i = chars.length - 1; i > 0; i--) {
-    const j = rand[i] % (i + 1);
-    const tmp = chars[i];
-    chars[i] = chars[j];
-    chars[j] = tmp;
-  }
+  return Array.from(rand, (n) => alphabet[n % alphabet.length]).join('');
+}
 
-  return `${chars.slice(0, 4).join('')}-${chars.slice(4, 8).join('')}-${chars
-    .slice(8, 12)
-    .join('')}`;
+async function sendPortalPasswordEmail(
+  targetAuth: ReturnType<typeof getAuth>,
+  normalizedEmail: string
+): Promise<{ continueUrlApplied: boolean }> {
+  try {
+    await sendPasswordResetEmail(targetAuth, normalizedEmail, {
+      url: PORTAL_PUBLIC_URL,
+      handleCodeInApp: false,
+    });
+    return { continueUrlApplied: true };
+  } catch (error) {
+    const code =
+      typeof error === 'object' && error !== null && 'code' in error
+        ? String((error as { code?: unknown }).code ?? '')
+        : '';
+    if (
+      code === 'auth/unauthorized-continue-uri' ||
+      code === 'auth/invalid-continue-uri'
+    ) {
+      // Fallback: still send the password setup email even before Render domain is allowlisted
+      await sendPasswordResetEmail(targetAuth, normalizedEmail);
+      return { continueUrlApplied: false };
+    }
+    throw error;
+  }
 }
 
 /**
  * Creates a Firebase Auth Email/Password user on an isolated secondary app instance
- * so the currently signed-in portal owner is never signed out.
+ * and immediately emails a password-setup link pointing to the public portal URL.
+ * No password is ever displayed on screen or stored in Firestore.
  */
-export async function createAuthorAuthAccount(
-  email: string,
-  initialPassword: string
-): Promise<string> {
+export async function createAuthorAuthAccountAndSendEmail(
+  email: string
+): Promise<{ uid: string; continueUrlApplied: boolean }> {
+  const normalized = email.trim().toLowerCase();
   const secondaryAuth = getSecondaryProvisioningAuth();
   try {
     const credential = await createUserWithEmailAndPassword(
       secondaryAuth,
-      email.trim().toLowerCase(),
-      initialPassword
+      normalized,
+      generateInternalBootstrapSecret()
     );
-    return credential.user.uid;
+    const uid = credential.user.uid;
+    const { continueUrlApplied } = await sendPortalPasswordEmail(
+      secondaryAuth,
+      normalized
+    );
+    return { uid, continueUrlApplied };
   } finally {
     try {
       await signOut(secondaryAuth);
@@ -131,12 +145,14 @@ export async function changePasswordWithCurrentPassword(
   await updatePassword(currentUser, newPassword);
 }
 
-export async function requestPasswordReset(email: string): Promise<void> {
+export async function requestPasswordReset(
+  email: string
+): Promise<{ continueUrlApplied: boolean }> {
   const normalized = email.trim().toLowerCase();
   if (!PATTERNS.email.test(normalized)) {
     throw new Error('Informe um e-mail válido.');
   }
-  await sendPasswordResetEmail(auth, normalized);
+  return sendPortalPasswordEmail(auth, normalized);
 }
 
 export async function signOutAdmin(): Promise<void> {
@@ -167,7 +183,7 @@ export function formatAuthError(error: unknown): string {
     return 'E-mail ou senha incorretos. Confira os dados e tente novamente.';
   }
   if (code === 'auth/email-already-in-use') {
-    return 'Este e-mail já possui uma conta criada. Caso precise recuperar a senha, use a opção “Esqueci minha senha” na tela de entrada.';
+    return 'Este e-mail já possui uma conta criada. Use o botão “Reenviar e-mail de senha” ou “Esqueci minha senha” para enviar um novo link de acesso.';
   }
   if (code === 'auth/weak-password') {
     return 'A senha escolhida é muito fraca. Use pelo menos 8 caracteres.';
