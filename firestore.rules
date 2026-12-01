@@ -1,0 +1,350 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: Default deny everything unless explicitly permitted
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Primitive Helpers
+    // =========================================================================
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn()
+        && request.auth.token.email is string
+        && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser()
+        && request.auth.token.email == 'cy.santex@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin()
+        || (
+          isVerifiedUser()
+          && exists(/databases/$(database)/documents/admins/$(request.auth.token.email))
+        );
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidAdminEmail(email) {
+      return email is string
+        && email.size() >= 5
+        && email.size() <= 128
+        && email.matches('^[a-zA-Z0-9._%+\\-]+@[a-zA-Z0-9.\\-]+\\.[a-zA-Z]{2,}$');
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    // =========================================================================
+    // Validation Blueprints (Anti-Update-Gap)
+    // =========================================================================
+
+    function isValidPortalConfig(data) {
+      return data.keys().hasAll([
+          'siteTitle',
+          'siteSubtitle',
+          'authorName',
+          'instagramHandle',
+          'instagramUrl',
+          'partOneTitle',
+          'partTwoTitle',
+          'heroNote',
+          'heroImageUrl',
+          'groupingLabel',
+          'themePreset',
+          'customAccentHex',
+          'updatedBy',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'siteTitle',
+          'siteSubtitle',
+          'authorName',
+          'instagramHandle',
+          'instagramUrl',
+          'partOneTitle',
+          'partTwoTitle',
+          'heroNote',
+          'heroImageUrl',
+          'groupingLabel',
+          'themePreset',
+          'customAccentHex',
+          'updatedBy',
+          'updatedAt'
+        ])
+        && isBoundedString(data.siteTitle, 1, 120)
+        && isBoundedString(data.siteSubtitle, 0, 240)
+        && isBoundedString(data.authorName, 0, 100)
+        && isBoundedString(data.instagramHandle, 0, 80)
+        && isBoundedString(data.instagramUrl, 0, 300)
+        && isBoundedString(data.partOneTitle, 0, 120)
+        && isBoundedString(data.partTwoTitle, 0, 120)
+        && isBoundedString(data.heroNote, 0, 600)
+        && isBoundedString(data.heroImageUrl, 0, 1200)
+        && isBoundedString(data.groupingLabel, 1, 60)
+        && data.themePreset in ['asfalto-carmesim', 'veludo-ouro', 'aco-meia-noite', 'editorial-claro']
+        && isBoundedString(data.customAccentHex, 0, 16)
+        && data.customAccentHex.matches('^(#[0-9a-fA-F]{6})?$')
+        && isBoundedString(data.updatedBy, 1, 128)
+        && data.updatedBy == request.auth.uid
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSection(data) {
+      return data.keys().hasAll([
+          'name',
+          'timeframeLabel',
+          'description',
+          'orderIndex',
+          'visible',
+          'authorUid',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'name',
+          'timeframeLabel',
+          'description',
+          'orderIndex',
+          'visible',
+          'authorUid',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isBoundedString(data.name, 1, 100)
+        && isBoundedString(data.timeframeLabel, 0, 80)
+        && isBoundedString(data.description, 0, 400)
+        && data.orderIndex is number
+        && data.orderIndex >= 0
+        && data.orderIndex <= 100000
+        && data.visible is bool
+        && isBoundedString(data.authorUid, 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidChronicle(data) {
+      return data.keys().hasAll([
+          'title',
+          'description',
+          'fictionalDate',
+          'illustrationUrl',
+          'illustrationDriveFileId',
+          'illustrationCaption',
+          'content',
+          'sectionId',
+          'featured',
+          'published',
+          'orderIndex',
+          'authorUid',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title',
+          'description',
+          'fictionalDate',
+          'illustrationUrl',
+          'illustrationDriveFileId',
+          'illustrationCaption',
+          'content',
+          'sectionId',
+          'featured',
+          'published',
+          'orderIndex',
+          'authorUid',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isBoundedString(data.title, 0, 180)
+        && isBoundedString(data.description, 0, 600)
+        && isBoundedString(data.fictionalDate, 0, 100)
+        && isBoundedString(data.illustrationUrl, 0, 1500)
+        && isBoundedString(data.illustrationDriveFileId, 0, 160)
+        && isBoundedString(data.illustrationCaption, 0, 240)
+        && isBoundedString(data.content, 0, 50000)
+        && isBoundedString(data.sectionId, 0, 128)
+        && (data.sectionId == '' || isValidId(data.sectionId))
+        && data.featured is bool
+        && data.published is bool
+        && data.orderIndex is number
+        && data.orderIndex >= 0
+        && data.orderIndex <= 100000
+        && isBoundedString(data.authorUid, 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminMember(data, emailId) {
+      return data.keys().hasAll(['email', 'label', 'addedByUid', 'createdAt'])
+        && data.keys().hasOnly(['email', 'label', 'addedByUid', 'createdAt'])
+        && isValidAdminEmail(data.email)
+        && data.email == emailId
+        && isBoundedString(data.label, 1, 80)
+        && isBoundedString(data.addedByUid, 1, 128)
+        && data.addedByUid == request.auth.uid
+        && data.createdAt is timestamp;
+    }
+
+    // =========================================================================
+    // Collection Rules
+    // =========================================================================
+
+    match /portalConfig/{configId} {
+      allow get: if configId == 'main';
+      allow list: if false;
+      allow create: if isSignedIn()
+        && configId == 'main'
+        && isValidPortalConfig(incoming())
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isSignedIn()
+        && configId == 'main'
+        && isValidPortalConfig(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'siteTitle',
+          'siteSubtitle',
+          'authorName',
+          'instagramHandle',
+          'instagramUrl',
+          'partOneTitle',
+          'partTwoTitle',
+          'heroNote',
+          'heroImageUrl',
+          'groupingLabel',
+          'themePreset',
+          'customAccentHex',
+          'updatedBy',
+          'updatedAt'
+        ])
+        && isAdmin();
+      allow delete: if false;
+    }
+
+    match /sections/{sectionId} {
+      allow get: if isValidId(sectionId)
+        && (existing().visible == true || isAdmin());
+      allow list: if existing().visible == true
+        || isBootstrappedAdmin()
+        || (isVerifiedUser() && existing().authorUid == request.auth.uid);
+      allow create: if isSignedIn()
+        && isValidId(sectionId)
+        && isValidSection(incoming())
+        && incoming().authorUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isSignedIn()
+        && isValidId(sectionId)
+        && isValidSection(incoming())
+        && incoming().authorUid == existing().authorUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name',
+          'timeframeLabel',
+          'description',
+          'orderIndex',
+          'visible',
+          'updatedAt'
+        ])
+        && isAdmin();
+      allow delete: if isSignedIn()
+        && isValidId(sectionId)
+        && isAdmin();
+    }
+
+    match /chronicles/{chronicleId} {
+      allow get: if isValidId(chronicleId)
+        && (existing().published == true || isAdmin());
+      allow list: if existing().published == true
+        || isBootstrappedAdmin()
+        || (isVerifiedUser() && existing().authorUid == request.auth.uid);
+      allow create: if isSignedIn()
+        && isValidId(chronicleId)
+        && isValidChronicle(incoming())
+        && incoming().authorUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin()
+        && (
+          incoming().sectionId == ''
+          || exists(/databases/$(database)/documents/sections/$(incoming().sectionId))
+        );
+      allow update: if isSignedIn()
+        && isValidId(chronicleId)
+        && isValidChronicle(incoming())
+        && incoming().authorUid == existing().authorUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title',
+          'description',
+          'fictionalDate',
+          'illustrationUrl',
+          'illustrationDriveFileId',
+          'illustrationCaption',
+          'content',
+          'sectionId',
+          'featured',
+          'published',
+          'orderIndex',
+          'updatedAt'
+        ])
+        && isAdmin()
+        && (
+          incoming().sectionId == ''
+          || exists(/databases/$(database)/documents/sections/$(incoming().sectionId))
+        );
+      allow delete: if isSignedIn()
+        && isValidId(chronicleId)
+        && isAdmin();
+    }
+
+    match /admins/{adminEmail} {
+      allow get: if isVerifiedUser()
+        && isValidAdminEmail(adminEmail)
+        && (request.auth.token.email == adminEmail || isBootstrappedAdmin());
+      allow list: if isBootstrappedAdmin();
+      allow create: if isBootstrappedAdmin()
+        && isValidAdminEmail(adminEmail)
+        && isValidAdminMember(incoming(), adminEmail)
+        && incoming().createdAt == request.time;
+      allow update: if isBootstrappedAdmin()
+        && isValidAdminEmail(adminEmail)
+        && isValidAdminMember(incoming(), adminEmail)
+        && incoming().createdAt == existing().createdAt
+        && incoming().addedByUid == existing().addedByUid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['label']);
+      allow delete: if isBootstrappedAdmin()
+        && isValidAdminEmail(adminEmail);
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Além da Linha — Portal de Crônicas",
+  "description": "Portal editorial de crônicas e ilustrações que narram o que aconteceu entre a Parte I e a Parte II em Manhattan.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

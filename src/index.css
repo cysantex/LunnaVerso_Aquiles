@@ -1,0 +1,217 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Oswald", "Arial Narrow", Impact, sans-serif;
+  --font-serif: "Oswald", "Arial Narrow", Impact, sans-serif;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+:root {
+  --portal-bg: #0a0909;
+  --portal-surface: #131111;
+  --portal-surface-2: #1c1918;
+  --portal-border: rgba(237, 230, 216, 0.12);
+  --portal-border-strong: rgba(237, 230, 216, 0.24);
+  --portal-text: #ede6d8;
+  --portal-muted: #a89d91;
+  --portal-accent: #d61a1f;
+  --portal-accent-fg: #f7f3ec;
+  --portal-scrim: rgba(10, 9, 9, 0.84);
+}
+
+html {
+  scroll-behavior: smooth;
+  background-color: var(--portal-bg);
+  color: var(--portal-text);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background-color: var(--portal-bg);
+  color: var(--portal-text);
+  overflow-x: hidden;
+}
+
+/* Subtle gritty asphalt grain overlay inspired by the Aquiles Instagram feed */
+.asphalt-canvas {
+  background-image:
+    radial-gradient(ellipse 80% 45% at 72% 0%, color-mix(in srgb, var(--portal-accent) 11%, transparent), transparent 68%),
+    radial-gradient(ellipse 55% 40% at 10% 95%, color-mix(in srgb, var(--portal-accent) 7%, transparent), transparent 65%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='0.045'/%3E%3C/svg%3E");
+  background-attachment: fixed;
+}
+
+/* Subtle distressed finish-line checkered architectural trim (4px high) */
+.checkered-trim {
+  height: 6px;
+  opacity: 0.24;
+  background-image:
+    linear-gradient(45deg, var(--portal-text) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--portal-text) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--portal-text) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--portal-text) 75%);
+  background-size: 8px 8px;
+  background-position: 0 0, 0 4px, 4px -4px, -4px 0;
+}
+
+/* Slanted crimson racing-tape accent matching the Aquiles Instagram announcements */
+.crimson-slash-bar {
+  display: inline-block;
+  width: 44px;
+  height: 3px;
+  background-color: var(--portal-accent);
+  transform: skewX(-18deg);
+}
+
+/* Kinetic Street-Racing Timeline Asphalt Lane */
+.racing-asphalt-lane {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--portal-surface-2) 85%, transparent) 12%,
+    color-mix(in srgb, var(--portal-surface) 95%, transparent) 50%,
+    color-mix(in srgb, var(--portal-surface-2) 85%, transparent) 88%,
+    transparent 100%
+  );
+  border-left: 1px solid var(--portal-border);
+  border-right: 1px solid var(--portal-border);
+}
+
+.racing-lane-dashes {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--portal-text) 28%, transparent) 0px,
+    color-mix(in srgb, var(--portal-text) 28%, transparent) 16px,
+    transparent 16px,
+    transparent 34px
+  );
+}
+
+.checkered-finish-banner {
+  height: 10px;
+  opacity: 0.34;
+  background-image:
+    linear-gradient(45deg, var(--portal-text) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--portal-text) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--portal-text) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--portal-text) 75%);
+  background-size: 12px 12px;
+  background-position: 0 0, 0 6px, 6px -6px, -6px 0;
+}
+
+/* Official Google Sign-In button presentation */
+.gsi-material-button {
+  background-color: #ffffff;
+  border: 1px solid #747775;
+  border-radius: 6px;
+  box-sizing: border-box;
+  color: #1f1f1f;
+  cursor: pointer;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 500;
+  height: 44px;
+  letter-spacing: 0.2px;
+  outline: none;
+  padding: 0 16px;
+  position: relative;
+  text-align: center;
+  transition: background-color 0.18s ease, box-shadow 0.18s ease;
+  vertical-align: middle;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+.gsi-material-button:hover:not(:disabled) {
+  background-color: #f7f8f8;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+}
+
+.gsi-material-button:focus-visible {
+  outline: 2px solid var(--portal-accent);
+  outline-offset: 2px;
+}
+
+.gsi-material-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.gsi-material-button-icon {
+  height: 20px;
+  width: 20px;
+  flex-shrink: 0;
+}
+
+.editorial-prose p + p {
+  margin-top: 1.35rem;
+}
+
+/* Sharp taillight red hover streak */
+.taillight-link {
+  position: relative;
+}
+
+.taillight-link::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: -3px;
+  height: 2px;
+  width: 100%;
+  background: var(--portal-accent);
+  transform: scaleX(0) skewX(-16deg);
+  transform-origin: left center;
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.taillight-link:hover::after,
+.taillight-link[data-active="true"]::after {
+  transform: scaleX(1) skewX(-16deg);
+}
+
+/* Card top crimson brake-light sweep on hover */
+.aquiles-card {
+  position: relative;
+}
+
+.aquiles-card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--portal-accent);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  z-index: 20;
+  pointer-events: none;
+}
+
+.aquiles-card:hover::before,
+.aquiles-card:focus-visible::before {
+  transform: scaleX(1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

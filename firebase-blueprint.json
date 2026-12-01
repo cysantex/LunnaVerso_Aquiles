@@ -1,0 +1,282 @@
+{
+  "entities": {
+    "PortalConfig": {
+      "title": "PortalConfig",
+      "description": "Global editorial identity, Instagram theme preset, and flexible organization mode label for the book portal.",
+      "type": "object",
+      "properties": {
+        "siteTitle": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Main display title of the literary portal"
+        },
+        "siteSubtitle": {
+          "type": "string",
+          "maxLength": 240,
+          "description": "Editorial subtitle explaining the bridge between Part 1 and Part 2"
+        },
+        "authorName": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Author name or pen name"
+        },
+        "instagramHandle": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Author Instagram handle (e.g., @autora)"
+        },
+        "instagramUrl": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Link to the author's Instagram profile"
+        },
+        "partOneTitle": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Title or label for Book Part 1"
+        },
+        "partTwoTitle": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Title or label for Book Part 2"
+        },
+        "heroNote": {
+          "type": "string",
+          "maxLength": 600,
+          "description": "Editorial introduction note from the author"
+        },
+        "heroImageUrl": {
+          "type": "string",
+          "maxLength": 1200,
+          "description": "Hero banner artwork URL"
+        },
+        "groupingLabel": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Custom organization term chosen by the author (e.g., Épocas, Períodos, Acontecimentos, Categorias)"
+        },
+        "themePreset": {
+          "type": "string",
+          "enum": ["asfalto-carmesim", "veludo-ouro", "aco-meia-noite", "editorial-claro"],
+          "description": "Visual theme preset aligned with the author's Instagram identity"
+        },
+        "customAccentHex": {
+          "type": "string",
+          "maxLength": 16,
+          "pattern": "^(#[0-9a-fA-F]{6})?$",
+          "description": "Optional custom hex accent color matching the author's Instagram palette"
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "UID of the admin who last updated the portal configuration"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last configuration update"
+        }
+      },
+      "required": [
+        "siteTitle",
+        "siteSubtitle",
+        "authorName",
+        "groupingLabel",
+        "themePreset",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
+    "Section": {
+      "title": "Section",
+      "description": "A flexible organizational division created by the author (category, era, period, or event).",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Section title (e.g., Outono em Tribeca, O Circuito da Ponte)"
+        },
+        "timeframeLabel": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Optional fictional period, era, or subtitle label"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 400,
+          "description": "Optional brief editorial description of this division"
+        },
+        "orderIndex": {
+          "type": "number",
+          "description": "Display sort order"
+        },
+        "visible": {
+          "type": "boolean",
+          "description": "Whether this section is publicly visible to readers"
+        },
+        "authorUid": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "UID of the admin who created this section"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation server timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update server timestamp"
+        }
+      },
+      "required": [
+        "name",
+        "orderIndex",
+        "visible",
+        "authorUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Chronicle": {
+      "title": "Chronicle",
+      "description": "A literary chronicle or standalone illustration from between Part 1 and Part 2. Every creative field is optional.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "maxLength": 180,
+          "description": "Optional title of the chronicle"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 600,
+          "description": "Optional brief synopsis, teaser, or epigraph"
+        },
+        "fictionalDate": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Optional fictional date or moment when the event happened"
+        },
+        "illustrationUrl": {
+          "type": "string",
+          "maxLength": 1500,
+          "description": "Optional illustration image URL (from Google Drive or curated gallery)"
+        },
+        "illustrationDriveFileId": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Optional Google Drive file ID if selected from Google Drive"
+        },
+        "illustrationCaption": {
+          "type": "string",
+          "maxLength": 240,
+          "description": "Optional caption or credit for the illustration"
+        },
+        "content": {
+          "type": "string",
+          "maxLength": 50000,
+          "description": "Optional full literary text of the chronicle"
+        },
+        "sectionId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Optional reference ID to a section document (empty string if uncategorized)"
+        },
+        "featured": {
+          "type": "boolean",
+          "description": "Whether the chronicle is highlighted in the featured editorial spread"
+        },
+        "published": {
+          "type": "boolean",
+          "description": "Whether the chronicle is published for public readers or saved as a private draft"
+        },
+        "orderIndex": {
+          "type": "number",
+          "description": "Custom editorial sequence order"
+        },
+        "authorUid": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "UID of the admin who created the chronicle"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation server timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update server timestamp"
+        }
+      },
+      "required": [
+        "title",
+        "description",
+        "fictionalDate",
+        "illustrationUrl",
+        "illustrationDriveFileId",
+        "illustrationCaption",
+        "content",
+        "sectionId",
+        "featured",
+        "published",
+        "orderIndex",
+        "authorUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminMember": {
+      "title": "AdminMember",
+      "description": "Authorized co-administrator email granted editorial write access by the portal owner.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9._%+\\-]+@[a-zA-Z0-9.\\-]+\\.[a-zA-Z]{2,}$",
+          "description": "Normalized lowercase Google email address of the authorized author/admin"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Display label (e.g., Autora, Editora)"
+        },
+        "addedByUid": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "UID of the bootstrapped admin who granted access"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when admin access was granted"
+        }
+      },
+      "required": ["email", "label", "addedByUid", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/portalConfig/{configId}": {
+      "schema": { "$ref": "#/entities/PortalConfig" },
+      "description": "Singleton portal configuration document at /portalConfig/main."
+    },
+    "/sections/{sectionId}": {
+      "schema": { "$ref": "#/entities/Section" },
+      "description": "Flexible author-defined sections (categories, eras, periods, or events)."
+    },
+    "/chronicles/{chronicleId}": {
+      "schema": { "$ref": "#/entities/Chronicle" },
+      "description": "Published literary chronicles and private drafts bridging Book 1 and Book 2."
+    },
+    "/admins/{adminEmail}": {
+      "schema": { "$ref": "#/entities/AdminMember" },
+      "description": "PII-isolated allowlist of authorized co-admin email addresses."
+    }
+  }
+}
